@@ -14,6 +14,9 @@ export const metadata: Metadata = {
     "نایلکس دسته دار",
     "نایلون بسته بندی",
   ],
+  verification: {
+    google: "xMtGHk-n_m6wxpvH_DfDCxE5ZGP2Qo7YvkGyMinymds",
+  },
   openGraph: {
     title: "لیونا پلاست | تولید نایلون و نایلکس",
     description: "تولید مستقیم انواع نایلون و نایلکس در بیرجند",
