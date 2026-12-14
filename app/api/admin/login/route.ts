@@ -1,118 +1,132 @@
 
-import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { NextRequest, NextResponse } from "next/server";
 import {
   createAdminSession,
+  getAdminConfig,
   safeEqual,
 } from "../../../../lib/admin-auth";
 
 export const dynamic = "force-dynamic";
 
-type AdminEnv = {
-  ADMIN_USERNAME?: string;
-  ADMIN_PASSWORD?: string;
-  ADMIN_SESSION_SECRET?: string;
-};
-
-function getAdminEnvironment(): Required<AdminEnv> {
-  let cloudflareEnv: AdminEnv = {};
-
-  try {
-    const context = getCloudflareContext();
-    cloudflareEnv = context.env as unknown as AdminEnv;
-  } catch (error) {
-    console.error("Cloudflare context unavailable:", error);
-  }
-
-  return {
-    ADMIN_USERNAME:
-      process.env.ADMIN_USERNAME ||
-      cloudflareEnv.ADMIN_USERNAME ||
-      "",
-
-    ADMIN_PASSWORD:
-      process.env.ADMIN_PASSWORD ||
-      cloudflareEnv.ADMIN_PASSWORD ||
-      "",
-
-    ADMIN_SESSION_SECRET:
-      process.env.ADMIN_SESSION_SECRET ||
-      cloudflareEnv.ADMIN_SESSION_SECRET ||
-      "",
-  };
-}
-
 export async function POST(request: NextRequest) {
   try {
+    // بررسی درخواست هم‌دامنه
     const origin = request.headers.get("origin");
 
-    if (!origin || new URL(origin).origin !== request.nextUrl.origin) {
+    if (!origin) {
       return NextResponse.json(
-        { success: false, message: "درخواست نامعتبر است." },
+        {
+          success: false,
+          message: "درخواست نامعتبر است.",
+        },
         { status: 403 }
       );
     }
 
-    const body = await request.json() as {
+    let originUrl: URL;
+
+    try {
+      originUrl = new URL(origin);
+    } catch {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "مبدأ درخواست نامعتبر است.",
+        },
+        { status: 403 }
+      );
+    }
+
+    if (originUrl.origin !== request.nextUrl.origin) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "درخواست از دامنه غیرمجاز است.",
+        },
+        { status: 403 }
+      );
+    }
+
+    // دریافت اطلاعات فرم
+    const body: unknown = await request.json();
+
+    if (typeof body !== "object" || body === null) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "اطلاعات ارسالی نامعتبر است.",
+        },
+        { status: 400 }
+      );
+    }
+
+    const data = body as {
       username?: unknown;
       password?: unknown;
     };
 
     const username =
-      typeof body.username === "string"
-        ? body.username.trim()
+      typeof data.username === "string"
+        ? data.username.trim()
         : "";
 
     const password =
-      typeof body.password === "string"
-        ? body.password
+      typeof data.password === "string"
+        ? data.password
         : "";
 
     if (!username || !password) {
       return NextResponse.json(
-        { success: false, message: "نام کاربری و رمز عبور را وارد کنید." },
+        {
+          success: false,
+          message: "نام کاربری و رمز عبور را وارد کنید.",
+        },
         { status: 400 }
       );
     }
 
-    const config = getAdminEnvironment();
+    // دریافت تنظیمات Runtime
+    const config = getAdminConfig();
 
-    const expectedUsername = config.ADMIN_USERNAME;
-    const expectedPassword = config.ADMIN_PASSWORD;
-    const sessionSecret = config.ADMIN_SESSION_SECRET;
-
-    const missing: string[] = [];
-
-    if (!expectedUsername) missing.push("ADMIN_USERNAME");
-    if (!expectedPassword) missing.push("ADMIN_PASSWORD");
-    if (!sessionSecret) missing.push("ADMIN_SESSION_SECRET");
-
-    if (missing.length > 0) {
-      console.error("Missing runtime variables:", missing);
+    if (config.missing.length > 0) {
+      console.error(
+        "Missing admin runtime variables:",
+        config.missing
+      );
 
       return NextResponse.json(
         {
           success: false,
-          message: "تنظیمات ورود ناقص است: " + missing.join(", "),
+          message:
+            "تنظیمات ورود ناقص است: " +
+            config.missing.join(", "),
         },
         { status: 500 }
       );
     }
 
-    if (sessionSecret.length < 32) {
+    if (config.sessionSecret.length < 32) {
       return NextResponse.json(
         {
           success: false,
-          message: "کلید امنیتی نشست باید حداقل ۳۲ کاراکتر باشد.",
+          message: "کلید نشست باید حداقل ۳۲ کاراکتر باشد.",
         },
         { status: 500 }
       );
     }
 
-    if (
-      !safeEqual(username, expectedUsername) ||
-      !safeEqual(password, expectedPassword)
-    ) {
+    // بررسی اطلاعات مدیر
+    const validUsername = safeEqual(
+      username,
+      config.username
+    );
+
+    const validPassword = safeEqual(
+      password,
+      config.password
+    );
+
+    if (!validUsername || !validPassword) {
       return NextResponse.json(
         {
           success: false,
@@ -122,9 +136,10 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // ایجاد نشست امضاشده
     const token = await createAdminSession(
-      expectedUsername,
-      sessionSecret
+      config.username,
+      config.sessionSecret
     );
 
     const response = NextResponse.json({
