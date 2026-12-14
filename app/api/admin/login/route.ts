@@ -48,31 +48,18 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // دریافت متغیرهای محرمانه از محیط اجرایی Cloudflare
+    // دریافت متغیرهای اجرایی Cloudflare
     const expectedUsername = process.env.ADMIN_USERNAME;
     const expectedPassword = process.env.ADMIN_PASSWORD;
     const sessionSecret = process.env.ADMIN_SESSION_SECRET;
 
-    // شناسایی متغیرهای تنظیم‌نشده بدون افشای مقدار آن‌ها
-    const missingVariables: string[] = [];
-
-    if (!expectedUsername) {
-      missingVariables.push("ADMIN_USERNAME");
-    }
-
-    if (!expectedPassword) {
-      missingVariables.push("ADMIN_PASSWORD");
-    }
-
-    if (!sessionSecret) {
-      missingVariables.push("ADMIN_SESSION_SECRET");
-    }
-
-    if (missingVariables.length > 0) {
-      console.error(
-        "Missing admin runtime variables:",
-        missingVariables.join(", ")
-      );
+    // بررسی مستقیم برای رفع خطای TypeScript
+    if (
+      !expectedUsername ||
+      !expectedPassword ||
+      !sessionSecret
+    ) {
+      console.error("Admin runtime variables are missing.");
 
       return NextResponse.json(
         {
@@ -83,25 +70,24 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // بررسی اعتبار کلید نشست
+    // از این قسمت هر سه مقدار قطعاً رشته هستند
     if (sessionSecret.length < 32) {
-      console.error("Invalid ADMIN_SESSION_SECRET length.");
-
       return NextResponse.json(
         {
           success: false,
-          message: "کلید امنیتی نشست معتبر نیست.",
+          message: "کلید امنیتی نشست باید حداقل ۳۲ کاراکتر باشد.",
         },
         { status: 500 }
       );
     }
 
-    // بررسی نام کاربری و رمز عبور
+    // اعتبارسنجی نام کاربری
     const validUsername = safeEqual(
       username,
       expectedUsername
     );
 
+    // اعتبارسنجی رمز عبور
     const validPassword = safeEqual(
       password,
       expectedPassword
@@ -117,7 +103,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // ساخت نشست امن مدیر
+    // ایجاد نشست امن
     const token = await createAdminSession(
       expectedUsername,
       sessionSecret
@@ -129,7 +115,7 @@ export async function POST(request: NextRequest) {
       redirect: "/admin/dashboard",
     });
 
-    // تنظیم کوکی امن
+    // ذخیره نشست در کوکی امن
     response.cookies.set(
       "liona_admin_session",
       token,
