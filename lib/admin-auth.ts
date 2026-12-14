@@ -22,35 +22,42 @@ export type AdminConfig = {
   missing: string[];
 };
 
+// دریافت تنظیمات محیط اجرایی Cloudflare
 export function getAdminConfig(): AdminConfig {
   let workerEnv: AdminEnv = {};
 
   try {
-    const context = getCloudflareContext();
-    workerEnv = context.env as unknown as AdminEnv;
+    const { env } = getCloudflareContext();
+    workerEnv = env as unknown as AdminEnv;
   } catch (error) {
-    console.error("Cloudflare context error:", error);
+    console.error("Could not read Cloudflare runtime context.");
   }
 
-  const readValue = (key: keyof AdminEnv): string => {
-    const workerValue = workerEnv[key];
+  const readVariable = (key: keyof AdminEnv): string => {
+    const runtimeValue = workerEnv[key];
 
-    if (typeof workerValue === "string" && workerValue.length > 0) {
-      return workerValue;
+    if (
+      typeof runtimeValue === "string" &&
+      runtimeValue.length > 0
+    ) {
+      return runtimeValue;
     }
 
     const processValue = process.env[key];
 
-    if (typeof processValue === "string" && processValue.length > 0) {
+    if (
+      typeof processValue === "string" &&
+      processValue.length > 0
+    ) {
       return processValue;
     }
 
     return "";
   };
 
-  const username = readValue("ADMIN_USERNAME");
-  const password = readValue("ADMIN_PASSWORD");
-  const sessionSecret = readValue("ADMIN_SESSION_SECRET");
+  const username = readVariable("ADMIN_USERNAME");
+  const password = readVariable("ADMIN_PASSWORD");
+  const sessionSecret = readVariable("ADMIN_SESSION_SECRET");
 
   const missing: string[] = [];
 
@@ -66,7 +73,26 @@ export function getAdminConfig(): AdminConfig {
   };
 }
 
-function encodeBase64Url(data: Uint8Array | ArrayBuffer): string {
+// مقایسه امن دو رشته
+export function safeEqual(a: string, b: string): boolean {
+  const first = encoder.encode(a);
+  const second = encoder.encode(b);
+
+  let difference = first.length ^ second.length;
+  const length = Math.max(first.length, second.length);
+
+  for (let i = 0; i < length; i++) {
+    difference |=
+      (first[i] ?? 0) ^ (second[i] ?? 0);
+  }
+
+  return difference === 0;
+}
+
+// تبدیل داده به Base64 URL Safe
+function encodeBase64Url(
+  data: Uint8Array | ArrayBuffer
+): string {
   const bytes =
     data instanceof ArrayBuffer
       ? new Uint8Array(data)
@@ -84,6 +110,7 @@ function encodeBase64Url(data: Uint8Array | ArrayBuffer): string {
     .replace(/=+$/g, "");
 }
 
+// تبدیل Base64 URL Safe به ArrayBuffer
 function decodeBase64Url(value: string): ArrayBuffer {
   const base64 = value
     .replace(/-/g, "+")
@@ -104,26 +131,15 @@ function decodeBase64Url(value: string): ArrayBuffer {
   return bytes.buffer;
 }
 
-export function safeEqual(a: string, b: string): boolean {
-  const first = encoder.encode(a);
-  const second = encoder.encode(b);
-
-  let difference = first.length ^ second.length;
-  const length = Math.max(first.length, second.length);
-
-  for (let i = 0; i < length; i++) {
-    difference |= (first[i] ?? 0) ^ (second[i] ?? 0);
-  }
-
-  return difference === 0;
-}
-
+// ایجاد نشست امن مدیر
 export async function createAdminSession(
   username: string,
   secret: string
 ): Promise<string> {
   if (secret.length < 32) {
-    throw new Error("Session secret must be at least 32 characters.");
+    throw new Error(
+      "ADMIN_SESSION_SECRET must be at least 32 characters."
+    );
   }
 
   const payload: AdminSession = {
@@ -152,9 +168,14 @@ export async function createAdminSession(
     encoder.encode(payloadPart)
   );
 
-  return `${payloadPart}.${encodeBase64Url(signature)}`;
+  return (
+    payloadPart +
+    "." +
+    encodeBase64Url(signature)
+  );
 }
 
+// بررسی اعتبار نشست مدیر
 export async function verifyAdminSession(
   token: string | null,
   secret: string
@@ -194,20 +215,20 @@ export async function verifyAdminSession(
       return null;
     }
 
-    const payload: unknown = JSON.parse(
+    const parsed: unknown = JSON.parse(
       decoder.decode(decodeBase64Url(payloadPart))
     );
 
     if (
-      typeof payload !== "object" ||
-      payload === null ||
-      !("username" in payload) ||
-      !("exp" in payload)
+      typeof parsed !== "object" ||
+      parsed === null ||
+      !("username" in parsed) ||
+      !("exp" in parsed)
     ) {
       return null;
     }
 
-    const session = payload as AdminSession;
+    const session = parsed as AdminSession;
 
     if (
       typeof session.username !== "string" ||
