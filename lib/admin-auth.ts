@@ -1,16 +1,80 @@
 
+import { getCloudflareContext } from "@opennextjs/cloudflare";
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
 export type AdminSession = {
   username: string;
   exp: number;
 };
 
-const encoder = new TextEncoder();
-const decoder = new TextDecoder();
+type AdminEnv = {
+  ADMIN_USERNAME?: string;
+  ADMIN_PASSWORD?: string;
+  ADMIN_SESSION_SECRET?: string;
+};
 
-function encodeBase64Url(data: Uint8Array): string {
+export type AdminConfig = {
+  username: string;
+  password: string;
+  sessionSecret: string;
+  missing: string[];
+};
+
+export function getAdminConfig(): AdminConfig {
+  let workerEnv: AdminEnv = {};
+
+  try {
+    const context = getCloudflareContext();
+    workerEnv = context.env as unknown as AdminEnv;
+  } catch (error) {
+    console.error("Cloudflare context error:", error);
+  }
+
+  const readValue = (key: keyof AdminEnv): string => {
+    const workerValue = workerEnv[key];
+
+    if (typeof workerValue === "string" && workerValue.length > 0) {
+      return workerValue;
+    }
+
+    const processValue = process.env[key];
+
+    if (typeof processValue === "string" && processValue.length > 0) {
+      return processValue;
+    }
+
+    return "";
+  };
+
+  const username = readValue("ADMIN_USERNAME");
+  const password = readValue("ADMIN_PASSWORD");
+  const sessionSecret = readValue("ADMIN_SESSION_SECRET");
+
+  const missing: string[] = [];
+
+  if (!username) missing.push("ADMIN_USERNAME");
+  if (!password) missing.push("ADMIN_PASSWORD");
+  if (!sessionSecret) missing.push("ADMIN_SESSION_SECRET");
+
+  return {
+    username,
+    password,
+    sessionSecret,
+    missing,
+  };
+}
+
+function encodeBase64Url(data: Uint8Array | ArrayBuffer): string {
+  const bytes =
+    data instanceof ArrayBuffer
+      ? new Uint8Array(data)
+      : data;
+
   let binary = "";
 
-  for (const byte of data) {
+  for (const byte of bytes) {
     binary += String.fromCharCode(byte);
   }
 
@@ -20,7 +84,6 @@ function encodeBase64Url(data: Uint8Array): string {
     .replace(/=+$/g, "");
 }
 
-// اصلاح اصلی: خروجی ArrayBuffer است، نه Uint8Array مبهم
 function decodeBase64Url(value: string): ArrayBuffer {
   const base64 = value
     .replace(/-/g, "+")
@@ -32,15 +95,13 @@ function decodeBase64Url(value: string): ArrayBuffer {
   );
 
   const binary = atob(padded);
-
-  const buffer = new ArrayBuffer(binary.length);
-  const bytes = new Uint8Array(buffer);
+  const bytes = new Uint8Array(binary.length);
 
   for (let i = 0; i < binary.length; i++) {
     bytes[i] = binary.charCodeAt(i);
   }
 
-  return buffer;
+  return bytes.buffer;
 }
 
 export function safeEqual(a: string, b: string): boolean {
@@ -62,9 +123,7 @@ export async function createAdminSession(
   secret: string
 ): Promise<string> {
   if (secret.length < 32) {
-    throw new Error(
-      "ADMIN_SESSION_SECRET must be at least 32 characters."
-    );
+    throw new Error("Session secret must be at least 32 characters.");
   }
 
   const payload: AdminSession = {
@@ -79,7 +138,10 @@ export async function createAdminSession(
   const key = await crypto.subtle.importKey(
     "raw",
     encoder.encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
+    {
+      name: "HMAC",
+      hash: "SHA-256",
+    },
     false,
     ["sign"]
   );
@@ -90,9 +152,7 @@ export async function createAdminSession(
     encoder.encode(payloadPart)
   );
 
-  return `${payloadPart}.${encodeBase64Url(
-    new Uint8Array(signature)
-  )}`;
+  return `${payloadPart}.${encodeBase64Url(signature)}`;
 }
 
 export async function verifyAdminSession(
@@ -115,17 +175,18 @@ export async function verifyAdminSession(
     const key = await crypto.subtle.importKey(
       "raw",
       encoder.encode(secret),
-      { name: "HMAC", hash: "SHA-256" },
+      {
+        name: "HMAC",
+        hash: "SHA-256",
+      },
       false,
       ["verify"]
     );
 
-    const signatureBuffer = decodeBase64Url(signaturePart);
-
     const valid = await crypto.subtle.verify(
       "HMAC",
       key,
-      signatureBuffer,
+      decodeBase64Url(signaturePart),
       encoder.encode(payloadPart)
     );
 
@@ -133,39 +194,32 @@ export async function verifyAdminSession(
       return null;
     }
 
-    const payload = JSON.parse(
+    const payload: unknown = JSON.parse(
       decoder.decode(decodeBase64Url(payloadPart))
-    ) as AdminSession;
+    );
 
     if (
-      typeof payload.username !== "string" ||
-      typeof payload.exp !== "number" ||
-      payload.exp <= Date.now()
+      typeof payload !== "object" ||
+      payload === null ||
+      !("username" in payload) ||
+      !("exp" in payload)
     ) {
       return null;
     }
 
-    return payload;
+    const session = payload as AdminSession;
+
+    if (
+      typeof session.username !== "string" ||
+      typeof session.exp !== "number" ||
+      !Number.isFinite(session.exp) ||
+      session.exp <= Date.now()
+    ) {
+      return null;
+    }
+
+    return session;
   } catch {
     return null;
   }
-}
-
-export function getAdminToken(
-  cookieHeader: string | null
-): string | null {
-  if (!cookieHeader) {
-    return null;
-  }
-
-  const cookie = cookieHeader
-    .split(";")
-    .map((item) => item.trim())
-    .find((item) =>
-      item.startsWith("liona_admin_session=")
-    );
-
-  return cookie
-    ? cookie.substring("liona_admin_session=".length)
-    : null;
 }
