@@ -1,4 +1,5 @@
 
+import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { NextRequest, NextResponse } from "next/server";
 import {
   createAdminSession,
@@ -7,9 +8,15 @@ import {
 
 export const dynamic = "force-dynamic";
 
-// مقادیر همیشه رشته هستند؛ بنابراین خطای undefined نداریم
+type AdminEnv = {
+  ADMIN_USERNAME?: string;
+  ADMIN_PASSWORD?: string;
+  ADMIN_SESSION_SECRET?: string;
+};
+
 export async function POST(request: NextRequest) {
   try {
+    // بررسی مبدأ درخواست
     const origin = request.headers.get("origin");
 
     if (!origin) {
@@ -33,6 +40,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // دریافت اطلاعات فرم
     const body = await request.json();
 
     const username =
@@ -55,48 +63,76 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // دریافت متغیرهای زمان اجرای Cloudflare
+    // دریافت متغیرها از محیط واقعی Cloudflare
+    const { env } = getCloudflareContext();
+    const cloudflareEnv = env as unknown as AdminEnv;
+
+    // پشتیبانی از هر دو روش دسترسی
     const expectedUsername =
-      process.env.ADMIN_USERNAME ?? "";
+      cloudflareEnv.ADMIN_USERNAME ??
+      process.env.ADMIN_USERNAME ??
+      "";
 
     const expectedPassword =
-      process.env.ADMIN_PASSWORD ?? "";
+      cloudflareEnv.ADMIN_PASSWORD ??
+      process.env.ADMIN_PASSWORD ??
+      "";
 
     const sessionSecret =
-      process.env.ADMIN_SESSION_SECRET ?? "";
+      cloudflareEnv.ADMIN_SESSION_SECRET ??
+      process.env.ADMIN_SESSION_SECRET ??
+      "";
 
-    // بررسی تنظیمات ورود
-    if (
-      expectedUsername.length === 0 ||
-      expectedPassword.length === 0 ||
-      sessionSecret.length === 0
-    ) {
-      console.error("Admin environment variables are missing.");
+    // شناسایی متغیرهای ناقص بدون افشای مقادیر
+    const missing: string[] = [];
+
+    if (!expectedUsername) {
+      missing.push("ADMIN_USERNAME");
+    }
+
+    if (!expectedPassword) {
+      missing.push("ADMIN_PASSWORD");
+    }
+
+    if (!sessionSecret) {
+      missing.push("ADMIN_SESSION_SECRET");
+    }
+
+    if (missing.length > 0) {
+      console.error("Missing runtime variables:", missing);
 
       return NextResponse.json(
         {
           success: false,
-          message: "تنظیمات ورود مدیر کامل نیست.",
+          message: `تنظیمات ورود ناقص است: ${missing.join(", ")}`,
         },
         { status: 500 }
       );
     }
 
+    // بررسی طول کلید نشست
     if (sessionSecret.length < 32) {
       return NextResponse.json(
         {
           success: false,
-          message: "کلید امنیتی نشست باید حداقل ۳۲ کاراکتر باشد.",
+          message: "کلید نشست باید حداقل ۳۲ کاراکتر باشد.",
         },
         { status: 500 }
       );
     }
 
-    // بررسی نام کاربری و رمز عبور
-    if (
-      !safeEqual(username, expectedUsername) ||
-      !safeEqual(password, expectedPassword)
-    ) {
+    // اعتبارسنجی مدیر
+    const validUsername = safeEqual(
+      username,
+      expectedUsername
+    );
+
+    const validPassword = safeEqual(
+      password,
+      expectedPassword
+    );
+
+    if (!validUsername || !validPassword) {
       return NextResponse.json(
         {
           success: false,
@@ -106,7 +142,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // ایجاد نشست
+    // ساخت نشست امن
     const token = await createAdminSession(
       expectedUsername,
       sessionSecret
@@ -134,7 +170,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       {
         success: false,
-        message: "خطا در ورود به پنل مدیریت.",
+        message: "خطای داخلی هنگام ورود به پنل مدیریت.",
       },
       { status: 500 }
     );
