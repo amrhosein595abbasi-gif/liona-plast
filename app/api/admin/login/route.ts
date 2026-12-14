@@ -7,25 +7,32 @@ import {
 
 export const dynamic = "force-dynamic";
 
+// مقادیر همیشه رشته هستند؛ بنابراین خطای undefined نداریم
 export async function POST(request: NextRequest) {
   try {
-    // بررسی درخواست از دامنه خود سایت
     const origin = request.headers.get("origin");
 
-    if (
-      !origin ||
-      new URL(origin).origin !== request.nextUrl.origin
-    ) {
+    if (!origin) {
       return NextResponse.json(
-        {
-          success: false,
-          message: "درخواست نامعتبر است.",
-        },
+        { success: false, message: "درخواست نامعتبر است." },
         { status: 403 }
       );
     }
 
-    // دریافت اطلاعات ورود
+    try {
+      if (new URL(origin).origin !== request.nextUrl.origin) {
+        return NextResponse.json(
+          { success: false, message: "درخواست نامعتبر است." },
+          { status: 403 }
+        );
+      }
+    } catch {
+      return NextResponse.json(
+        { success: false, message: "مبدأ درخواست نامعتبر است." },
+        { status: 403 }
+      );
+    }
+
     const body = await request.json();
 
     const username =
@@ -48,18 +55,23 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // دریافت متغیرهای اجرایی Cloudflare
-    const expectedUsername = process.env.ADMIN_USERNAME;
-    const expectedPassword = process.env.ADMIN_PASSWORD;
-    const sessionSecret = process.env.ADMIN_SESSION_SECRET;
+    // دریافت متغیرهای زمان اجرای Cloudflare
+    const expectedUsername =
+      process.env.ADMIN_USERNAME ?? "";
 
-    // بررسی مستقیم برای رفع خطای TypeScript
+    const expectedPassword =
+      process.env.ADMIN_PASSWORD ?? "";
+
+    const sessionSecret =
+      process.env.ADMIN_SESSION_SECRET ?? "";
+
+    // بررسی تنظیمات ورود
     if (
-      !expectedUsername ||
-      !expectedPassword ||
-      !sessionSecret
+      expectedUsername.length === 0 ||
+      expectedPassword.length === 0 ||
+      sessionSecret.length === 0
     ) {
-      console.error("Admin runtime variables are missing.");
+      console.error("Admin environment variables are missing.");
 
       return NextResponse.json(
         {
@@ -70,7 +82,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // از این قسمت هر سه مقدار قطعاً رشته هستند
     if (sessionSecret.length < 32) {
       return NextResponse.json(
         {
@@ -81,19 +92,11 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // اعتبارسنجی نام کاربری
-    const validUsername = safeEqual(
-      username,
-      expectedUsername
-    );
-
-    // اعتبارسنجی رمز عبور
-    const validPassword = safeEqual(
-      password,
-      expectedPassword
-    );
-
-    if (!validUsername || !validPassword) {
+    // بررسی نام کاربری و رمز عبور
+    if (
+      !safeEqual(username, expectedUsername) ||
+      !safeEqual(password, expectedPassword)
+    ) {
       return NextResponse.json(
         {
           success: false,
@@ -103,7 +106,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // ایجاد نشست امن
+    // ایجاد نشست
     const token = await createAdminSession(
       expectedUsername,
       sessionSecret
@@ -115,18 +118,13 @@ export async function POST(request: NextRequest) {
       redirect: "/admin/dashboard",
     });
 
-    // ذخیره نشست در کوکی امن
-    response.cookies.set(
-      "liona_admin_session",
-      token,
-      {
-        httpOnly: true,
-        secure: true,
-        sameSite: "strict",
-        path: "/",
-        maxAge: 8 * 60 * 60,
-      }
-    );
+    response.cookies.set("liona_admin_session", token, {
+      httpOnly: true,
+      secure: true,
+      sameSite: "strict",
+      path: "/",
+      maxAge: 8 * 60 * 60,
+    });
 
     return response;
 
