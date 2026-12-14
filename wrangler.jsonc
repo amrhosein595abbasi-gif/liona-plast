@@ -1,3 +1,4 @@
+
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "liona-plast",
@@ -8,6 +9,13 @@
     "directory": ".open-next/assets",
     "binding": "ASSETS"
   },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "liona-plast-db",
+      "database_id": "fa9f6d60-4492-484f-8be5-fa04c2cf80e1"
+    }
+  ],
   "observability": {
     "enabled": true
   }
