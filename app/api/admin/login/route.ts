@@ -14,6 +14,34 @@ type AdminEnv = {
   ADMIN_SESSION_SECRET?: string;
 };
 
+function getAdminEnvironment(): AdminEnv {
+  let cloudflareEnv: AdminEnv = {};
+
+  try {
+    const context = getCloudflareContext();
+    cloudflareEnv = context.env as unknown as AdminEnv;
+  } catch (error) {
+    console.error("Cloudflare context unavailable:", error);
+  }
+
+  return {
+    ADMIN_USERNAME:
+      process.env.ADMIN_USERNAME ||
+      cloudflareEnv.ADMIN_USERNAME ||
+      "",
+
+    ADMIN_PASSWORD:
+      process.env.ADMIN_PASSWORD ||
+      cloudflareEnv.ADMIN_PASSWORD ||
+      "",
+
+    ADMIN_SESSION_SECRET:
+      process.env.ADMIN_SESSION_SECRET ||
+      cloudflareEnv.ADMIN_SESSION_SECRET ||
+      "",
+  };
+}
+
 export async function POST(request: NextRequest) {
   try {
     // بررسی مبدأ درخواست
@@ -41,7 +69,10 @@ export async function POST(request: NextRequest) {
     }
 
     // دریافت اطلاعات فرم
-    const body = await request.json();
+    const body = await request.json() as {
+      username?: unknown;
+      password?: unknown;
+    };
 
     const username =
       typeof body.username === "string"
@@ -63,27 +94,14 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // دریافت متغیرها از محیط واقعی Cloudflare
-    const { env } = getCloudflareContext();
-    const cloudflareEnv = env as unknown as AdminEnv;
+    // دریافت تنظیمات ورود
+    const config = getAdminEnvironment();
 
-    // پشتیبانی از هر دو روش دسترسی
-    const expectedUsername =
-      cloudflareEnv.ADMIN_USERNAME ??
-      process.env.ADMIN_USERNAME ??
-      "";
+    const expectedUsername = config.ADMIN_USERNAME;
+    const expectedPassword = config.ADMIN_PASSWORD;
+    const sessionSecret = config.ADMIN_SESSION_SECRET;
 
-    const expectedPassword =
-      cloudflareEnv.ADMIN_PASSWORD ??
-      process.env.ADMIN_PASSWORD ??
-      "";
-
-    const sessionSecret =
-      cloudflareEnv.ADMIN_SESSION_SECRET ??
-      process.env.ADMIN_SESSION_SECRET ??
-      "";
-
-    // شناسایی متغیرهای ناقص بدون افشای مقادیر
+    // شناسایی تنظیمات ناقص
     const missing: string[] = [];
 
     if (!expectedUsername) {
@@ -104,24 +122,24 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         {
           success: false,
-          message: `تنظیمات ورود ناقص است: ${missing.join(", ")}`,
+          message:
+            "تنظیمات ورود ناقص است: " + missing.join(", "),
         },
         { status: 500 }
       );
     }
 
-    // بررسی طول کلید نشست
     if (sessionSecret.length < 32) {
       return NextResponse.json(
         {
           success: false,
-          message: "کلید نشست باید حداقل ۳۲ کاراکتر باشد.",
+          message: "کلید امنیتی نشست باید حداقل ۳۲ کاراکتر باشد.",
         },
         { status: 500 }
       );
     }
 
-    // اعتبارسنجی مدیر
+    // بررسی نام کاربری و رمز عبور
     const validUsername = safeEqual(
       username,
       expectedUsername
@@ -142,7 +160,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // ساخت نشست امن
+    // ایجاد نشست امن
     const token = await createAdminSession(
       expectedUsername,
       sessionSecret
