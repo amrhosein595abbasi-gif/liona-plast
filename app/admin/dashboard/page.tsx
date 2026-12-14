@@ -2,18 +2,23 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
-import { verifyAdminSession } from "../../../lib/admin-auth";
+import {
+  getAdminConfig,
+  verifyAdminSession,
+} from "../../../lib/admin-auth";
 
 export const dynamic = "force-dynamic";
 
-type DashboardDB = {
-  prepare: (query: string) => {
-    first: <T>() => Promise<T | null>;
-  };
+type D1Statement = {
+  first<T>(): Promise<T | null>;
 };
 
-type DashboardEnv = {
-  DB?: DashboardDB;
+type D1Database = {
+  prepare(query: string): D1Statement;
+};
+
+type CloudflareEnv = {
+  DB?: D1Database;
 };
 
 type ProductStats = {
@@ -26,22 +31,30 @@ type SettingStats = {
 };
 
 export default async function AdminDashboard() {
+  // دریافت نشست
   const cookieStore = await cookies();
 
   const token =
     cookieStore.get("liona_admin_session")?.value ?? null;
 
-  // دریافت کلید نشست از Runtime Environment
-  const secret = process.env.ADMIN_SESSION_SECRET;
+  // دریافت تنظیمات مدیر از همان منبع فایل ورود
+  const config = getAdminConfig();
 
-  if (!secret || secret.length < 32) {
+  if (
+    config.missing.length > 0 ||
+    config.sessionSecret.length < 32
+  ) {
     return (
       <main
         dir="rtl"
         style={{
-          padding: 40,
+          minHeight: "100vh",
+          display: "grid",
+          placeItems: "center",
+          padding: 24,
           fontFamily: "Tahoma",
           textAlign: "center",
+          background: "#f1f5f7",
         }}
       >
         تنظیمات امنیتی پنل مدیریت کامل نیست.
@@ -49,14 +62,17 @@ export default async function AdminDashboard() {
     );
   }
 
-  // بررسی اعتبار نشست مدیر
-  const session = await verifyAdminSession(token, secret);
+  // اعتبارسنجی نشست مدیر
+  const session = await verifyAdminSession(
+    token,
+    config.sessionSecret
+  );
 
-  if (!session) {
+  if (!session || session.username !== config.username) {
     redirect("/admin");
   }
 
-  // اتصال به پایگاه داده Cloudflare D1
+  // اتصال به D1
   let productTotal = 0;
   let activeProducts = 0;
   let settingTotal = 0;
@@ -64,29 +80,33 @@ export default async function AdminDashboard() {
 
   try {
     const { env } = getCloudflareContext();
-    const settings = env as unknown as DashboardEnv;
+    const cloudflare = env as unknown as CloudflareEnv;
 
-    if (!settings.DB) {
-      throw new Error("D1 database binding DB is unavailable.");
+    if (!cloudflare.DB) {
+      throw new Error("D1 binding DB not found.");
     }
 
-    const [products, settingsCount] = await Promise.all([
-      settings.DB.prepare(
-        "SELECT COUNT(*) AS total, COALESCE(SUM(is_active), 0) AS active FROM products"
+    const [products, settings] = await Promise.all([
+      cloudflare.DB.prepare(
+        `SELECT
+          COUNT(*) AS total,
+          COALESCE(SUM(is_active), 0) AS active
+         FROM products`
       ).first<ProductStats>(),
 
-      settings.DB.prepare(
+      cloudflare.DB.prepare(
         "SELECT COUNT(*) AS total FROM site_settings"
       ).first<SettingStats>(),
     ]);
 
     productTotal = Number(products?.total ?? 0);
     activeProducts = Number(products?.active ?? 0);
-    settingTotal = Number(settingsCount?.total ?? 0);
+    settingTotal = Number(settings?.total ?? 0);
 
     databaseReady = true;
+
   } catch (error) {
-    console.error("Dashboard database error:", error);
+    console.error("Admin dashboard D1 error:", error);
     databaseReady = false;
   }
 
@@ -105,9 +125,9 @@ export default async function AdminDashboard() {
         }
 
         .admin-header {
-          background: #061f31;
-          color: white;
           min-height: 78px;
+          background: #061f31;
+          color: #fff;
           display: flex;
           justify-content: space-between;
           align-items: center;
@@ -124,13 +144,13 @@ export default async function AdminDashboard() {
         }
 
         .admin-logo {
-          background: #10bdb5;
-          color: #062536;
           width: 43px;
           height: 43px;
-          border-radius: 50%;
           display: grid;
           place-items: center;
+          border-radius: 50%;
+          color: #062536;
+          background: #10bdb5;
           font-size: 25px;
         }
 
@@ -188,10 +208,10 @@ export default async function AdminDashboard() {
         }
 
         .admin-card {
-          background: white;
+          padding: 23px;
+          background: #fff;
           border: 1px solid #e4ebef;
           border-radius: 13px;
-          padding: 23px;
           box-shadow: 0 5px 18px rgba(13,43,60,.04);
         }
 
@@ -215,10 +235,10 @@ export default async function AdminDashboard() {
 
         .admin-section {
           margin-top: 30px;
-          background: white;
+          padding: 25px;
+          background: #fff;
           border: 1px solid #e4ebef;
           border-radius: 13px;
-          padding: 25px;
         }
 
         .admin-section h2 {
@@ -241,10 +261,10 @@ export default async function AdminDashboard() {
         }
 
         .admin-module {
+          padding: 17px;
           background: #f3f8f9;
           border: 1px solid #e2edef;
           border-radius: 10px;
-          padding: 17px;
         }
 
         .admin-module strong {
@@ -262,17 +282,14 @@ export default async function AdminDashboard() {
 
         .admin-footer {
           margin-top: 30px;
+          padding: 20px;
           text-align: center;
           color: #82939c;
           font-size: 11px;
-          padding: 20px;
         }
 
         @media(max-width:700px) {
-          .admin-grid {
-            grid-template-columns: 1fr;
-          }
-
+          .admin-grid,
           .admin-modules {
             grid-template-columns: 1fr;
           }
@@ -318,24 +335,36 @@ export default async function AdminDashboard() {
 
         <section className="admin-grid">
           <div className="admin-card">
-            <div className="admin-card-label">کل محصولات</div>
-            <div className="admin-card-number">{productTotal}</div>
+            <div className="admin-card-label">
+              کل محصولات
+            </div>
+            <div className="admin-card-number">
+              {productTotal}
+            </div>
             <div className="admin-card-description">
               محصولات ثبت‌شده در پایگاه داده
             </div>
           </div>
 
           <div className="admin-card">
-            <div className="admin-card-label">محصولات فعال</div>
-            <div className="admin-card-number">{activeProducts}</div>
+            <div className="admin-card-label">
+              محصولات فعال
+            </div>
+            <div className="admin-card-number">
+              {activeProducts}
+            </div>
             <div className="admin-card-description">
               محصولات قابل نمایش در سایت
             </div>
           </div>
 
           <div className="admin-card">
-            <div className="admin-card-label">تنظیمات سایت</div>
-            <div className="admin-card-number">{settingTotal}</div>
+            <div className="admin-card-label">
+              تنظیمات سایت
+            </div>
+            <div className="admin-card-number">
+              {settingTotal}
+            </div>
             <div className="admin-card-description">
               اطلاعات و تنظیمات ذخیره‌شده
             </div>
@@ -346,49 +375,49 @@ export default async function AdminDashboard() {
           <h2>بخش‌های مدیریت سایت</h2>
 
           <p>
-            از این قسمت می‌توان بخش‌های مختلف سایت را مدیریت کرد.
+            مرکز کنترل محتوای وب‌سایت لیونا پلاست.
           </p>
 
           <div className="admin-modules">
             <div className="admin-module">
               <strong>مدیریت محصولات</strong>
               <span>
-                افزودن، ویرایش، حذف، تغییر تصویر و مشخصات محصولات
+                افزودن، ویرایش، حذف و مدیریت مشخصات محصولات
               </span>
             </div>
 
             <div className="admin-module">
               <strong>مدیریت محتوای سایت</strong>
               <span>
-                ویرایش صفحه اصلی، درباره ما و متن‌های سایت
+                ویرایش صفحه اصلی و بخش درباره ما
               </span>
             </div>
 
             <div className="admin-module">
               <strong>مدیریت تصاویر</strong>
               <span>
-                بارگذاری و تغییر تصاویر محصولات و بخش‌های سایت
+                مدیریت تصاویر و فایل‌های محصولات
               </span>
             </div>
 
             <div className="admin-module">
               <strong>اطلاعات تماس و واتساپ</strong>
               <span>
-                مدیریت شماره تلفن، لینک واتساپ و آدرس
+                مدیریت شماره تماس، واتساپ و آدرس
               </span>
             </div>
 
             <div className="admin-module">
               <strong>تنظیمات سئو</strong>
               <span>
-                عنوان صفحات، توضیحات گوگل و تنظیمات جستجو
+                مدیریت عنوان و توضیحات موتورهای جستجو
               </span>
             </div>
 
             <div className="admin-module">
               <strong>تنظیمات امنیتی</strong>
               <span>
-                کنترل دسترسی مدیر و تنظیمات ورود
+                کنترل دسترسی و نشست مدیر
               </span>
             </div>
           </div>
