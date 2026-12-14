@@ -2,7 +2,7 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
-import { verifyAdminSession } from "../../../../lib/admin-auth";
+import { verifyAdminSession } from "../../../lib/admin-auth";
 
 export const dynamic = "force-dynamic";
 
@@ -28,7 +28,8 @@ type SettingStats = {
 
 export default async function AdminDashboard() {
   const cookieStore = await cookies();
-  const token = cookieStore.get("liona_admin_session")?.value ?? null;
+  const token =
+    cookieStore.get("liona_admin_session")?.value ?? null;
 
   const { env } = getCloudflareContext();
   const settings = env as unknown as DashboardEnv;
@@ -37,7 +38,14 @@ export default async function AdminDashboard() {
 
   if (!secret || secret.length < 32) {
     return (
-      <main dir="rtl" style={{ padding: 40, fontFamily: "Tahoma" }}>
+      <main
+        dir="rtl"
+        style={{
+          padding: 40,
+          fontFamily: "Tahoma",
+          textAlign: "center",
+        }}
+      >
         تنظیمات امنیتی پنل مدیریت کامل نیست.
       </main>
     );
@@ -69,8 +77,10 @@ export default async function AdminDashboard() {
       productTotal = Number(products?.total ?? 0);
       activeProducts = Number(products?.active ?? 0);
       settingTotal = Number(settingsCount?.total ?? 0);
+
       databaseReady = true;
-    } catch {
+    } catch (error) {
+      console.error("Dashboard database error:", error);
       databaseReady = false;
     }
   }
@@ -78,7 +88,9 @@ export default async function AdminDashboard() {
   return (
     <main className="admin-dashboard" dir="rtl">
       <style>{`
-        * { box-sizing: border-box; }
+        * {
+          box-sizing: border-box;
+        }
 
         .admin-dashboard {
           min-height: 100vh;
@@ -252,10 +264,21 @@ export default async function AdminDashboard() {
         }
 
         @media(max-width:700px) {
-          .admin-grid { grid-template-columns: 1fr; }
-          .admin-modules { grid-template-columns: 1fr; }
-          .admin-welcome h1 { font-size: 21px; }
-          .admin-container { margin-top: 25px; }
+          .admin-grid {
+            grid-template-columns: 1fr;
+          }
+
+          .admin-modules {
+            grid-template-columns: 1fr;
+          }
+
+          .admin-welcome h1 {
+            font-size: 21px;
+          }
+
+          .admin-container {
+            margin-top: 25px;
+          }
         }
       `}</style>
 
@@ -277,7 +300,11 @@ export default async function AdminDashboard() {
             </p>
           </div>
 
-          <div className={`admin-status ${databaseReady ? "" : "offline"}`}>
+          <div
+            className={`admin-status ${
+              databaseReady ? "" : "offline"
+            }`}
+          >
             {databaseReady
               ? "پایگاه داده متصل است"
               : "اتصال پایگاه داده بررسی شود"}
@@ -286,24 +313,42 @@ export default async function AdminDashboard() {
 
         <section className="admin-grid">
           <div className="admin-card">
-            <div className="admin-card-label">کل محصولات</div>
-            <div className="admin-card-number">{productTotal}</div>
+            <div className="admin-card-label">
+              کل محصولات
+            </div>
+
+            <div className="admin-card-number">
+              {productTotal}
+            </div>
+
             <div className="admin-card-description">
               محصولات ثبت‌شده در پایگاه داده
             </div>
           </div>
 
           <div className="admin-card">
-            <div className="admin-card-label">محصولات فعال</div>
-            <div className="admin-card-number">{activeProducts}</div>
+            <div className="admin-card-label">
+              محصولات فعال
+            </div>
+
+            <div className="admin-card-number">
+              {activeProducts}
+            </div>
+
             <div className="admin-card-description">
               محصولات قابل نمایش در سایت
             </div>
           </div>
 
           <div className="admin-card">
-            <div className="admin-card-label">تنظیمات سایت</div>
-            <div className="admin-card-number">{settingTotal}</div>
+            <div className="admin-card-label">
+              تنظیمات سایت
+            </div>
+
+            <div className="admin-card-number">
+              {settingTotal}
+            </div>
+
             <div className="admin-card-description">
               اطلاعات و تنظیمات ذخیره‌شده
             </div>
@@ -312,40 +357,52 @@ export default async function AdminDashboard() {
 
         <section className="admin-section">
           <h2>بخش‌های مدیریت سایت</h2>
+
           <p>
-            از این قسمت می‌توان بخش‌های مختلف سایت را مدیریت کرد.
-            امکانات هر بخش در مراحل بعدی به پایگاه داده متصل می‌شوند.
+            از این قسمت بخش‌های مختلف سایت قابل مدیریت خواهند بود.
           </p>
 
           <div className="admin-modules">
             <div className="admin-module">
               <strong>مدیریت محصولات</strong>
-              <span>افزودن، ویرایش، حذف، تغییر تصویر و مشخصات محصولات</span>
+              <span>
+                افزودن، ویرایش، حذف، تغییر تصویر و مشخصات محصولات
+              </span>
             </div>
 
             <div className="admin-module">
               <strong>مدیریت محتوای سایت</strong>
-              <span>ویرایش صفحه اصلی، درباره ما و متن‌های سایت</span>
+              <span>
+                ویرایش صفحه اصلی، درباره ما و متن‌های سایت
+              </span>
             </div>
 
             <div className="admin-module">
               <strong>مدیریت تصاویر</strong>
-              <span>بارگذاری و تغییر تصاویر محصولات و بخش‌های سایت</span>
+              <span>
+                بارگذاری و تغییر تصاویر محصولات و بخش‌های سایت
+              </span>
             </div>
 
             <div className="admin-module">
               <strong>اطلاعات تماس و واتساپ</strong>
-              <span>مدیریت شماره تلفن، لینک واتساپ و آدرس</span>
+              <span>
+                مدیریت شماره تلفن، لینک واتساپ و آدرس
+              </span>
             </div>
 
             <div className="admin-module">
               <strong>تنظیمات سئو</strong>
-              <span>عنوان صفحات، توضیحات گوگل و تنظیمات جستجو</span>
+              <span>
+                عنوان صفحات، توضیحات گوگل و تنظیمات جستجو
+              </span>
             </div>
 
             <div className="admin-module">
               <strong>تنظیمات امنیتی</strong>
-              <span>کنترل دسترسی مدیر و تنظیمات ورود</span>
+              <span>
+                کنترل دسترسی مدیر و تنظیمات ورود
+              </span>
             </div>
           </div>
         </section>
