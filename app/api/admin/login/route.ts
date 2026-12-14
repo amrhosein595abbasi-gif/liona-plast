@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 
 export async function POST(request: NextRequest) {
   try {
-    // بررسی درخواست هم‌دامنه
+    // بررسی مبدأ درخواست
     const origin = request.headers.get("origin");
 
     if (!origin) {
@@ -85,9 +85,10 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // دریافت تنظیمات Runtime
+    // دریافت تنظیمات مشترک مدیر
     const config = getAdminConfig();
 
+    // بررسی متغیرهای ناقص
     if (config.missing.length > 0) {
       console.error(
         "Missing admin runtime variables:",
@@ -105,17 +106,19 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // بررسی کلید نشست
     if (config.sessionSecret.length < 32) {
       return NextResponse.json(
         {
           success: false,
-          message: "کلید نشست باید حداقل ۳۲ کاراکتر باشد.",
+          message:
+            "کلید امنیتی نشست باید حداقل ۳۲ کاراکتر باشد.",
         },
         { status: 500 }
       );
     }
 
-    // بررسی اطلاعات مدیر
+    // اعتبارسنجی نام کاربری و رمز عبور
     const validUsername = safeEqual(
       username,
       config.username
@@ -136,18 +139,20 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // ایجاد نشست امضاشده
+    // ساخت نشست امن مدیر
     const token = await createAdminSession(
       config.username,
       config.sessionSecret
     );
 
+    // پاسخ ورود موفق
     const response = NextResponse.json({
       success: true,
       message: "ورود موفقیت‌آمیز بود.",
       redirect: "/admin/dashboard",
     });
 
+    // ذخیره کوکی امن
     response.cookies.set("liona_admin_session", token, {
       httpOnly: true,
       secure: true,
