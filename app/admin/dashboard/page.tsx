@@ -14,7 +14,6 @@ type DashboardDB = {
 
 type DashboardEnv = {
   DB?: DashboardDB;
-  ADMIN_SESSION_SECRET?: string;
 };
 
 type ProductStats = {
@@ -28,13 +27,12 @@ type SettingStats = {
 
 export default async function AdminDashboard() {
   const cookieStore = await cookies();
+
   const token =
     cookieStore.get("liona_admin_session")?.value ?? null;
 
-  const { env } = getCloudflareContext();
-  const settings = env as unknown as DashboardEnv;
-
-  const secret = settings.ADMIN_SESSION_SECRET;
+  // کلید نشست از متغیرهای زمان اجرای Worker خوانده می‌شود
+  const secret = process.env.ADMIN_SESSION_SECRET;
 
   if (!secret || secret.length < 32) {
     return (
@@ -56,6 +54,10 @@ export default async function AdminDashboard() {
   if (!session) {
     redirect("/admin");
   }
+
+  // اتصال پایگاه داده D1 از Cloudflare
+  const { env } = getCloudflareContext();
+  const settings = env as unknown as DashboardEnv;
 
   let productTotal = 0;
   let activeProducts = 0;
@@ -359,7 +361,7 @@ export default async function AdminDashboard() {
           <h2>بخش‌های مدیریت سایت</h2>
 
           <p>
-            از این قسمت بخش‌های مختلف سایت قابل مدیریت خواهند بود.
+            از این قسمت می‌توان بخش‌های مختلف سایت را مدیریت کرد.
           </p>
 
           <div className="admin-modules">
