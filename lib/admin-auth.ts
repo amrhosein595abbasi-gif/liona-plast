@@ -20,7 +20,8 @@ function encodeBase64Url(data: Uint8Array): string {
     .replace(/=+$/g, "");
 }
 
-function decodeBase64Url(value: string): Uint8Array {
+// اصلاح اصلی: خروجی ArrayBuffer است، نه Uint8Array مبهم
+function decodeBase64Url(value: string): ArrayBuffer {
   const base64 = value
     .replace(/-/g, "+")
     .replace(/_/g, "/");
@@ -32,9 +33,14 @@ function decodeBase64Url(value: string): Uint8Array {
 
   const binary = atob(padded);
 
-  return Uint8Array.from(binary, (char) =>
-    char.charCodeAt(0)
-  );
+  const buffer = new ArrayBuffer(binary.length);
+  const bytes = new Uint8Array(buffer);
+
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+
+  return buffer;
 }
 
 export function safeEqual(a: string, b: string): boolean {
@@ -56,7 +62,9 @@ export async function createAdminSession(
   secret: string
 ): Promise<string> {
   if (secret.length < 32) {
-    throw new Error("ADMIN_SESSION_SECRET must be at least 32 characters.");
+    throw new Error(
+      "ADMIN_SESSION_SECRET must be at least 32 characters."
+    );
   }
 
   const payload: AdminSession = {
@@ -92,11 +100,15 @@ export async function verifyAdminSession(
   secret: string
 ): Promise<AdminSession | null> {
   try {
-    if (!token || secret.length < 32) return null;
+    if (!token || secret.length < 32) {
+      return null;
+    }
 
     const parts = token.split(".");
 
-    if (parts.length !== 2) return null;
+    if (parts.length !== 2) {
+      return null;
+    }
 
     const [payloadPart, signaturePart] = parts;
 
@@ -108,14 +120,18 @@ export async function verifyAdminSession(
       ["verify"]
     );
 
+    const signatureBuffer = decodeBase64Url(signaturePart);
+
     const valid = await crypto.subtle.verify(
       "HMAC",
       key,
-      decodeBase64Url(signaturePart),
+      signatureBuffer,
       encoder.encode(payloadPart)
     );
 
-    if (!valid) return null;
+    if (!valid) {
+      return null;
+    }
 
     const payload = JSON.parse(
       decoder.decode(decodeBase64Url(payloadPart))
@@ -138,7 +154,9 @@ export async function verifyAdminSession(
 export function getAdminToken(
   cookieHeader: string | null
 ): string | null {
-  if (!cookieHeader) return null;
+  if (!cookieHeader) {
+    return null;
+  }
 
   const cookie = cookieHeader
     .split(";")
