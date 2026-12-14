@@ -14,7 +14,7 @@ type AdminEnv = {
   ADMIN_SESSION_SECRET?: string;
 };
 
-function getAdminEnvironment(): AdminEnv {
+function getAdminEnvironment(): Required<AdminEnv> {
   let cloudflareEnv: AdminEnv = {};
 
   try {
@@ -44,31 +44,15 @@ function getAdminEnvironment(): AdminEnv {
 
 export async function POST(request: NextRequest) {
   try {
-    // بررسی مبدأ درخواست
     const origin = request.headers.get("origin");
 
-    if (!origin) {
+    if (!origin || new URL(origin).origin !== request.nextUrl.origin) {
       return NextResponse.json(
         { success: false, message: "درخواست نامعتبر است." },
         { status: 403 }
       );
     }
 
-    try {
-      if (new URL(origin).origin !== request.nextUrl.origin) {
-        return NextResponse.json(
-          { success: false, message: "درخواست نامعتبر است." },
-          { status: 403 }
-        );
-      }
-    } catch {
-      return NextResponse.json(
-        { success: false, message: "مبدأ درخواست نامعتبر است." },
-        { status: 403 }
-      );
-    }
-
-    // دریافت اطلاعات فرم
     const body = await request.json() as {
       username?: unknown;
       password?: unknown;
@@ -86,35 +70,22 @@ export async function POST(request: NextRequest) {
 
     if (!username || !password) {
       return NextResponse.json(
-        {
-          success: false,
-          message: "نام کاربری و رمز عبور را وارد کنید.",
-        },
+        { success: false, message: "نام کاربری و رمز عبور را وارد کنید." },
         { status: 400 }
       );
     }
 
-    // دریافت تنظیمات ورود
     const config = getAdminEnvironment();
 
     const expectedUsername = config.ADMIN_USERNAME;
     const expectedPassword = config.ADMIN_PASSWORD;
     const sessionSecret = config.ADMIN_SESSION_SECRET;
 
-    // شناسایی تنظیمات ناقص
     const missing: string[] = [];
 
-    if (!expectedUsername) {
-      missing.push("ADMIN_USERNAME");
-    }
-
-    if (!expectedPassword) {
-      missing.push("ADMIN_PASSWORD");
-    }
-
-    if (!sessionSecret) {
-      missing.push("ADMIN_SESSION_SECRET");
-    }
+    if (!expectedUsername) missing.push("ADMIN_USERNAME");
+    if (!expectedPassword) missing.push("ADMIN_PASSWORD");
+    if (!sessionSecret) missing.push("ADMIN_SESSION_SECRET");
 
     if (missing.length > 0) {
       console.error("Missing runtime variables:", missing);
@@ -122,8 +93,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         {
           success: false,
-          message:
-            "تنظیمات ورود ناقص است: " + missing.join(", "),
+          message: "تنظیمات ورود ناقص است: " + missing.join(", "),
         },
         { status: 500 }
       );
@@ -139,18 +109,10 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // بررسی نام کاربری و رمز عبور
-    const validUsername = safeEqual(
-      username,
-      expectedUsername
-    );
-
-    const validPassword = safeEqual(
-      password,
-      expectedPassword
-    );
-
-    if (!validUsername || !validPassword) {
+    if (
+      !safeEqual(username, expectedUsername) ||
+      !safeEqual(password, expectedPassword)
+    ) {
       return NextResponse.json(
         {
           success: false,
@@ -160,7 +122,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // ایجاد نشست امن
     const token = await createAdminSession(
       expectedUsername,
       sessionSecret
