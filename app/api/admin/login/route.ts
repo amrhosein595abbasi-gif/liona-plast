@@ -1,5 +1,4 @@
 
-import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { NextRequest, NextResponse } from "next/server";
 import {
   createAdminSession,
@@ -8,17 +7,14 @@ import {
 
 export const dynamic = "force-dynamic";
 
-type AdminEnv = {
-  ADMIN_USERNAME?: string;
-  ADMIN_PASSWORD?: string;
-  ADMIN_SESSION_SECRET?: string;
-};
-
 export async function POST(request: NextRequest) {
   try {
     const origin = request.headers.get("origin");
 
-    if (!origin || new URL(origin).origin !== request.nextUrl.origin) {
+    if (
+      !origin ||
+      new URL(origin).origin !== request.nextUrl.origin
+    ) {
       return NextResponse.json(
         { success: false, message: "درخواست نامعتبر است." },
         { status: 403 }
@@ -39,38 +35,61 @@ export async function POST(request: NextRequest) {
 
     if (!username || !password) {
       return NextResponse.json(
-        { success: false, message: "نام کاربری و رمز عبور را وارد کنید." },
+        {
+          success: false,
+          message: "نام کاربری و رمز عبور را وارد کنید.",
+        },
         { status: 400 }
       );
     }
 
-    const { env } = getCloudflareContext();
-    const settings = env as unknown as AdminEnv;
+    // خواندن متغیرهای محرمانه در زمان اجرای Worker
+    const expectedUsername = process.env.ADMIN_USERNAME;
+    const expectedPassword = process.env.ADMIN_PASSWORD;
+    const sessionSecret = process.env.ADMIN_SESSION_SECRET;
 
-    const expectedUsername = settings.ADMIN_USERNAME;
-    const expectedPassword = settings.ADMIN_PASSWORD;
-    const sessionSecret = settings.ADMIN_SESSION_SECRET;
+    if (
+      !expectedUsername ||
+      !expectedPassword ||
+      !sessionSecret
+    ) {
+      console.error("Admin runtime environment is incomplete.");
 
-    if (!expectedUsername || !expectedPassword || !sessionSecret) {
       return NextResponse.json(
-        { success: false, message: "تنظیمات ورود مدیر کامل نیست." },
+        {
+          success: false,
+          message: "تنظیمات ورود مدیر کامل نیست.",
+        },
         { status: 500 }
       );
     }
 
     if (sessionSecret.length < 32) {
       return NextResponse.json(
-        { success: false, message: "کلید نشست باید حداقل ۳۲ کاراکتر باشد." },
+        {
+          success: false,
+          message: "کلید امنیتی نشست باید حداقل ۳۲ کاراکتر باشد.",
+        },
         { status: 500 }
       );
     }
 
-    const validUsername = safeEqual(username, expectedUsername);
-    const validPassword = safeEqual(password, expectedPassword);
+    const validUsername = safeEqual(
+      username,
+      expectedUsername
+    );
+
+    const validPassword = safeEqual(
+      password,
+      expectedPassword
+    );
 
     if (!validUsername || !validPassword) {
       return NextResponse.json(
-        { success: false, message: "نام کاربری یا رمز عبور اشتباه است." },
+        {
+          success: false,
+          message: "نام کاربری یا رمز عبور اشتباه است.",
+        },
         { status: 401 }
       );
     }
@@ -86,18 +105,28 @@ export async function POST(request: NextRequest) {
       redirect: "/admin/dashboard",
     });
 
-    response.cookies.set("liona_admin_session", token, {
-      httpOnly: true,
-      secure: true,
-      sameSite: "strict",
-      path: "/",
-      maxAge: 8 * 60 * 60,
-    });
+    response.cookies.set(
+      "liona_admin_session",
+      token,
+      {
+        httpOnly: true,
+        secure: true,
+        sameSite: "strict",
+        path: "/",
+        maxAge: 8 * 60 * 60,
+      }
+    );
 
     return response;
-  } catch {
+
+  } catch (error) {
+    console.error("Admin login error:", error);
+
     return NextResponse.json(
-      { success: false, message: "خطا در ورود به پنل مدیریت." },
+      {
+        success: false,
+        message: "خطا در ورود به پنل مدیریت.",
+      },
       { status: 500 }
     );
   }
