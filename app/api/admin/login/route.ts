@@ -9,6 +9,7 @@ export const dynamic = "force-dynamic";
 
 export async function POST(request: NextRequest) {
   try {
+    // بررسی درخواست از دامنه خود سایت
     const origin = request.headers.get("origin");
 
     if (
@@ -16,11 +17,15 @@ export async function POST(request: NextRequest) {
       new URL(origin).origin !== request.nextUrl.origin
     ) {
       return NextResponse.json(
-        { success: false, message: "درخواست نامعتبر است." },
+        {
+          success: false,
+          message: "درخواست نامعتبر است.",
+        },
         { status: 403 }
       );
     }
 
+    // دریافت اطلاعات ورود
     const body = await request.json();
 
     const username =
@@ -43,17 +48,31 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // خواندن متغیرهای محرمانه در زمان اجرای Worker
+    // دریافت متغیرهای محرمانه از محیط اجرایی Cloudflare
     const expectedUsername = process.env.ADMIN_USERNAME;
     const expectedPassword = process.env.ADMIN_PASSWORD;
     const sessionSecret = process.env.ADMIN_SESSION_SECRET;
 
-    if (
-      !expectedUsername ||
-      !expectedPassword ||
-      !sessionSecret
-    ) {
-      console.error("Admin runtime environment is incomplete.");
+    // شناسایی متغیرهای تنظیم‌نشده بدون افشای مقدار آن‌ها
+    const missingVariables: string[] = [];
+
+    if (!expectedUsername) {
+      missingVariables.push("ADMIN_USERNAME");
+    }
+
+    if (!expectedPassword) {
+      missingVariables.push("ADMIN_PASSWORD");
+    }
+
+    if (!sessionSecret) {
+      missingVariables.push("ADMIN_SESSION_SECRET");
+    }
+
+    if (missingVariables.length > 0) {
+      console.error(
+        "Missing admin runtime variables:",
+        missingVariables.join(", ")
+      );
 
       return NextResponse.json(
         {
@@ -64,16 +83,20 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // بررسی اعتبار کلید نشست
     if (sessionSecret.length < 32) {
+      console.error("Invalid ADMIN_SESSION_SECRET length.");
+
       return NextResponse.json(
         {
           success: false,
-          message: "کلید امنیتی نشست باید حداقل ۳۲ کاراکتر باشد.",
+          message: "کلید امنیتی نشست معتبر نیست.",
         },
         { status: 500 }
       );
     }
 
+    // بررسی نام کاربری و رمز عبور
     const validUsername = safeEqual(
       username,
       expectedUsername
@@ -94,6 +117,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // ساخت نشست امن مدیر
     const token = await createAdminSession(
       expectedUsername,
       sessionSecret
@@ -105,6 +129,7 @@ export async function POST(request: NextRequest) {
       redirect: "/admin/dashboard",
     });
 
+    // تنظیم کوکی امن
     response.cookies.set(
       "liona_admin_session",
       token,
