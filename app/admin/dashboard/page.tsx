@@ -31,7 +31,7 @@ export default async function AdminDashboard() {
   const token =
     cookieStore.get("liona_admin_session")?.value ?? null;
 
-  // کلید نشست از متغیرهای زمان اجرای Worker خوانده می‌شود
+  // دریافت کلید نشست از Runtime Environment
   const secret = process.env.ADMIN_SESSION_SECRET;
 
   if (!secret || secret.length < 32) {
@@ -49,42 +49,45 @@ export default async function AdminDashboard() {
     );
   }
 
+  // بررسی اعتبار نشست مدیر
   const session = await verifyAdminSession(token, secret);
 
   if (!session) {
     redirect("/admin");
   }
 
-  // اتصال پایگاه داده D1 از Cloudflare
-  const { env } = getCloudflareContext();
-  const settings = env as unknown as DashboardEnv;
-
+  // اتصال به پایگاه داده Cloudflare D1
   let productTotal = 0;
   let activeProducts = 0;
   let settingTotal = 0;
   let databaseReady = false;
 
-  if (settings.DB) {
-    try {
-      const [products, settingsCount] = await Promise.all([
-        settings.DB.prepare(
-          "SELECT COUNT(*) AS total, COALESCE(SUM(is_active), 0) AS active FROM products"
-        ).first<ProductStats>(),
+  try {
+    const { env } = getCloudflareContext();
+    const settings = env as unknown as DashboardEnv;
 
-        settings.DB.prepare(
-          "SELECT COUNT(*) AS total FROM site_settings"
-        ).first<SettingStats>(),
-      ]);
-
-      productTotal = Number(products?.total ?? 0);
-      activeProducts = Number(products?.active ?? 0);
-      settingTotal = Number(settingsCount?.total ?? 0);
-
-      databaseReady = true;
-    } catch (error) {
-      console.error("Dashboard database error:", error);
-      databaseReady = false;
+    if (!settings.DB) {
+      throw new Error("D1 database binding DB is unavailable.");
     }
+
+    const [products, settingsCount] = await Promise.all([
+      settings.DB.prepare(
+        "SELECT COUNT(*) AS total, COALESCE(SUM(is_active), 0) AS active FROM products"
+      ).first<ProductStats>(),
+
+      settings.DB.prepare(
+        "SELECT COUNT(*) AS total FROM site_settings"
+      ).first<SettingStats>(),
+    ]);
+
+    productTotal = Number(products?.total ?? 0);
+    activeProducts = Number(products?.active ?? 0);
+    settingTotal = Number(settingsCount?.total ?? 0);
+
+    databaseReady = true;
+  } catch (error) {
+    console.error("Dashboard database error:", error);
+    databaseReady = false;
   }
 
   return (
@@ -315,42 +318,24 @@ export default async function AdminDashboard() {
 
         <section className="admin-grid">
           <div className="admin-card">
-            <div className="admin-card-label">
-              کل محصولات
-            </div>
-
-            <div className="admin-card-number">
-              {productTotal}
-            </div>
-
+            <div className="admin-card-label">کل محصولات</div>
+            <div className="admin-card-number">{productTotal}</div>
             <div className="admin-card-description">
               محصولات ثبت‌شده در پایگاه داده
             </div>
           </div>
 
           <div className="admin-card">
-            <div className="admin-card-label">
-              محصولات فعال
-            </div>
-
-            <div className="admin-card-number">
-              {activeProducts}
-            </div>
-
+            <div className="admin-card-label">محصولات فعال</div>
+            <div className="admin-card-number">{activeProducts}</div>
             <div className="admin-card-description">
               محصولات قابل نمایش در سایت
             </div>
           </div>
 
           <div className="admin-card">
-            <div className="admin-card-label">
-              تنظیمات سایت
-            </div>
-
-            <div className="admin-card-number">
-              {settingTotal}
-            </div>
-
+            <div className="admin-card-label">تنظیمات سایت</div>
+            <div className="admin-card-number">{settingTotal}</div>
             <div className="admin-card-description">
               اطلاعات و تنظیمات ذخیره‌شده
             </div>
